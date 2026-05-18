@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}PropManager{% endblock %} — Property Management System</title>
+  <meta name="description" content="A modern property management system for tracking properties, tenants, maintenance, and payments." />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+
+<!-- ── Sidebar ── -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-icon">🏢</div>
+    <div class="logo-text">PropManager <span>Property Management</span></div>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-label">Main</div>
+    <a href="/" class="nav-item {% if active_page == 'dashboard' %}active{% endif %}" id="nav-dashboard">
+      <span class="nav-icon">📊</span> Dashboard
+    </a>
+    <a href="/properties" class="nav-item {% if active_page == 'properties' %}active{% endif %}" id="nav-properties">
+      <span class="nav-icon">🏘️</span> Properties
+    </a>
+    <a href="/tenants" class="nav-item {% if active_page == 'tenants' %}active{% endif %}" id="nav-tenants">
+      <span class="nav-icon">👥</span> Tenants
+    </a>
+    <div class="nav-label" style="margin-top:12px">Operations</div>
+    <a href="/maintenance" class="nav-item {% if active_page == 'maintenance' %}active{% endif %}" id="nav-maintenance">
+      <span class="nav-icon">🔧</span> Maintenance
+    </a>
+    <a href="/payments" class="nav-item {% if active_page == 'payments' %}active{% endif %}" id="nav-payments">
+      <span class="nav-icon">💳</span> Payments
+    </a>
+  </nav>
+  <div class="sidebar-footer">PropManager v1.0 &copy; 2026</div>
+</aside>
+
+<!-- ── Main Wrapper ── -->
+<div class="main-wrapper">
+  <header class="topbar">
+    <button class="btn-icon btn-outline" id="sidebar-toggle" style="display:none" aria-label="Toggle sidebar">☰</button>
+    <div class="topbar-title">
+      {% block page_title %}Dashboard{% endblock %}
+      <span>{% block page_subtitle %}Overview{% endblock %}</span>
+    </div>
+    <div class="topbar-actions">
+      <div class="avatar" title="Admin User">A</div>
+    </div>
+  </header>
+
+  <main class="page-content">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<!-- ── Toast Container ── -->
+<div class="toast-container" id="toast-container"></div>
+
+<!-- ── Confirm Modal ── -->
+<div class="modal-overlay confirm-modal" id="confirm-modal">
+  <div class="modal">
+    <div class="modal-body">
+      <div class="confirm-icon">⚠️</div>
+      <h3 id="confirm-title">Are you sure?</h3>
+      <p id="confirm-message">This action cannot be undone.</p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" id="confirm-cancel">Cancel</button>
+      <button class="btn btn-danger" id="confirm-ok">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Shared Utilities ──────────────────────────────────────────
+function showToast(msg, type = 'success') {
+  const icons = { success: '✅', error: '❌', warning: '⚠️' };
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  t.innerHTML = `<span>${icons[type]||'ℹ️'}</span><span>${msg}</span>`;
+  document.getElementById('toast-container').appendChild(t);
+  setTimeout(() => t.remove(), 3500);
+}
+
+function showConfirm(title, msg, onConfirm) {
+  const overlay = document.getElementById('confirm-modal');
+  document.getElementById('confirm-title').textContent = title;
+  document.getElementById('confirm-message').textContent = msg;
+  overlay.classList.add('open');
+  document.getElementById('confirm-ok').onclick = () => { overlay.classList.remove('open'); onConfirm(); };
+  document.getElementById('confirm-cancel').onclick = () => overlay.classList.remove('open');
+}
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+function fmtCurrency(n) {
+  return '$' + Number(n||0).toLocaleString('en-US', { minimumFractionDigits: 0 });
+}
+function fmtDate(d) {
+  if (!d) return '—';
+  return new Date(d).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
+}
+
+// ── Sidebar toggle (mobile) ───────────────────────────────────
+const toggleBtn = document.getElementById('sidebar-toggle');
+const sidebar   = document.getElementById('sidebar');
+if (window.innerWidth <= 768) { toggleBtn.style.display = 'flex'; }
+toggleBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
+window.addEventListener('resize', () => {
+  toggleBtn.style.display = window.innerWidth <= 768 ? 'flex' : 'none';
+});
+
+// Close modals on overlay click
+document.querySelectorAll('.modal-overlay').forEach(ov => {
+  ov.addEventListener('click', e => {
+    if (e.target === ov && !ov.classList.contains('confirm-modal')) ov.classList.remove('open');
+  });
+});
+</script>
+
+{% block scripts %}{% endblock %}
+</body>
+</html>

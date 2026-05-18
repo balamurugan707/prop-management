@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Maintenance{% endblock %}
+{% block page_title %}Maintenance{% endblock %}
+{% block page_subtitle %}Track and resolve maintenance requests{% endblock %}
+{% set active_page = 'maintenance' %}
+
+{% block content %}
+<div class="filter-bar">
+  <select class="filter-select" id="priority-filter">
+    <option value="">All Priorities</option>
+    <option value="high">🔴 High</option>
+    <option value="medium">🟡 Medium</option>
+    <option value="low">🟢 Low</option>
+  </select>
+  <button class="btn btn-primary" id="add-mx-btn" style="margin-left:auto">＋ New Request</button>
+</div>
+
+<div class="kanban-board" id="kanban-board">
+  <div class="kanban-col">
+    <div class="kanban-col-header">
+      <span class="kanban-col-title"><span style="color:var(--danger)">●</span> Open</span>
+      <span class="kanban-col-count" id="count-open">0</span>
+    </div>
+    <div class="kanban-cards" id="col-open"></div>
+  </div>
+  <div class="kanban-col">
+    <div class="kanban-col-header">
+      <span class="kanban-col-title"><span style="color:var(--warning)">●</span> In Progress</span>
+      <span class="kanban-col-count" id="count-in_progress">0</span>
+    </div>
+    <div class="kanban-cards" id="col-in_progress"></div>
+  </div>
+  <div class="kanban-col">
+    <div class="kanban-col-header">
+      <span class="kanban-col-title"><span style="color:var(--success)">●</span> Completed</span>
+      <span class="kanban-col-count" id="count-completed">0</span>
+    </div>
+    <div class="kanban-cards" id="col-completed"></div>
+  </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="mx-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="mx-modal-title">New Request</h3>
+      <button class="close-btn" onclick="closeModal('mx-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="mx-id" />
+      <div class="form-group">
+        <label>Title *</label>
+        <input class="form-control" id="mx-title" placeholder="e.g. Leaking faucet" />
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <textarea class="form-control" id="mx-desc" placeholder="Describe the issue…"></textarea>
+      </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Property</label>
+          <select class="form-control" id="mx-property"></select>
+        </div>
+        <div class="form-group">
+          <label>Tenant (optional)</label>
+          <select class="form-control" id="mx-tenant"></select>
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Priority</label>
+          <select class="form-control" id="mx-priority">
+            <option value="high">High</option>
+            <option value="medium" selected>Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Status</label>
+          <select class="form-control" id="mx-status">
+            <option value="open">Open</option>
+            <option value="in_progress">In Progress</option>
+            <option value="completed">Completed</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('mx-modal')">Cancel</button>
+      <button class="btn btn-primary" id="save-mx-btn">Save Request</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PRIORITY_BADGE = { high: 'badge-danger', medium: 'badge-warning', low: 'badge-success' };
+let requests = [];
+
+async function loadMaintenance() {
+  const pr = document.getElementById('priority-filter').value;
+  requests = await api(`/api/maintenance?priority=${pr}`);
+  renderKanban();
+}
+
+function renderKanban() {
+  const cols = { open: [], in_progress: [], completed: [] };
+  requests.forEach(r => { if (cols[r.status]) cols[r.status].push(r); });
+
+  ['open','in_progress','completed'].forEach(status => {
+    const col = document.getElementById(`col-${status}`);
+    document.getElementById(`count-${status}`).textContent = cols[status].length;
+    if (!cols[status].length) {
+      col.innerHTML = `<div class="text-muted text-sm" style="text-align:center;padding:20px">No items</div>`;
+      return;
+    }
+    col.innerHTML = cols[status].map(r => `
+      <div class="kanban-card" onclick="editMx(${r.id})">
+        <div class="kanban-card-title">${r.title}</div>
+        <div class="kanban-card-meta">
+          🏢 ${r.property_name || '—'} ${r.tenant_name ? `&bull; 👤 ${r.tenant_name}` : ''}
+        </div>
+        <div class="kanban-card-footer">
+          <span class="badge ${PRIORITY_BADGE[r.priority]||'badge-muted'}">${r.priority}</span>
+          <div class="flex gap-2">
+            <span class="text-muted text-sm">${fmtDate(r.created_at)}</span>
+            <button class="btn btn-danger btn-sm btn-icon" title="Delete" onclick="event.stopPropagation();deleteMx(${r.id},'${r.title}')">🗑️</button>
+          </div>
+        </div>
+      </div>`).join('');
+  });
+}
+
+async function loadSelects(propId='', tenantId='') {
+  const [props, tenants] = await Promise.all([api('/api/properties/list'), api('/api/tenants/list')]);
+  document.getElementById('mx-property').innerHTML = '<option value="">— Select Property —</option>' +
+    props.map(p => `<option value="${p.id}" ${p.id==propId?'selected':''}>${p.name}</option>`).join('');
+  document.getElementById('mx-tenant').innerHTML = '<option value="">— No Tenant —</option>' +
+    tenants.map(t => `<option value="${t.id}" ${t.id==tenantId?'selected':''}>${t.name}</option>`).join('');
+}
+
+document.getElementById('add-mx-btn').onclick = async () => {
+  document.getElementById('mx-id').value = '';
+  document.getElementById('mx-title').value = '';
+  document.getElementById('mx-desc').value = '';
+  document.getElementById('mx-priority').value = 'medium';
+  document.getElementById('mx-status').value = 'open';
+  document.getElementById('mx-modal-title').textContent = 'New Request';
+  await loadSelects(); openModal('mx-modal');
+};
+
+function editMx(id) {
+  const r = requests.find(x => x.id === id); if (!r) return;
+  document.getElementById('mx-modal-title').textContent = 'Edit Request';
+  document.getElementById('mx-id').value = r.id;
+  document.getElementById('mx-title').value = r.title;
+  document.getElementById('mx-desc').value = r.description || '';
+  document.getElementById('mx-priority').value = r.priority;
+  document.getElementById('mx-status').value = r.status;
+  loadSelects(r.property_id, r.tenant_id).then(() => openModal('mx-modal'));
+}
+
+document.getElementById('save-mx-btn').onclick = async () => {
+  const id = document.getElementById('mx-id').value;
+  const body = {
+    title: document.getElementById('mx-title').value.trim(),
+    description: document.getElementById('mx-desc').value.trim(),
+    property_id: document.getElementById('mx-property').value || null,
+    tenant_id: document.getElementById('mx-tenant').value || null,
+    priority: document.getElementById('mx-priority').value,
+    status: document.getElementById('mx-status').value,
+  };
+  if (!body.title) { showToast('Title is required.', 'warning'); return; }
+  try {
+    if (id) await api(`/api/maintenance/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+    else await api('/api/maintenance', { method: 'POST', body: JSON.stringify(body) });
+    showToast(id ? 'Request updated!' : 'Request created!');
+    closeModal('mx-modal'); loadMaintenance();
+  } catch { showToast('Failed to save.', 'error'); }
+};
+
+function deleteMx(id, title) {
+  showConfirm('Delete Request', `Delete "${title}"?`, async () => {
+    try { await api(`/api/maintenance/${id}`, { method: 'DELETE' }); showToast('Deleted.'); loadMaintenance(); }
+    catch { showToast('Failed to delete.', 'error'); }
+  });
+}
+
+document.getElementById('priority-filter').addEventListener('change', loadMaintenance);
+loadMaintenance();
+</script>
+{% endblock %}

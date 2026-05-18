@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}Tenants{% endblock %}
+{% block page_title %}Tenants{% endblock %}
+{% block page_subtitle %}Manage residents and lease agreements{% endblock %}
+{% set active_page = 'tenants' %}
+
+{% block content %}
+<div class="filter-bar">
+  <div class="search-box">
+    <span class="search-icon">🔍</span>
+    <input type="text" id="search-input" placeholder="Search tenants…" />
+  </div>
+  <select class="filter-select" id="status-filter">
+    <option value="">All Status</option>
+    <option value="active">Active</option>
+    <option value="inactive">Inactive</option>
+  </select>
+  <button class="btn btn-primary" id="add-tenant-btn">＋ Add Tenant</button>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th><th>Property</th><th>Unit</th><th>Contact</th>
+          <th>Lease Start</th><th>Lease End</th><th>Status</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="tenants-body">
+        <tr><td colspan="8"><div class="spinner"></div></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="tenant-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="tenant-modal-title">Add Tenant</h3>
+      <button class="close-btn" onclick="closeModal('tenant-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="tenant-id" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Full Name *</label>
+          <input class="form-control" id="tenant-name" placeholder="John Doe" />
+        </div>
+        <div class="form-group">
+          <label>Email *</label>
+          <input class="form-control" type="email" id="tenant-email" placeholder="john@email.com" />
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Phone</label>
+          <input class="form-control" id="tenant-phone" placeholder="555-0100" />
+        </div>
+        <div class="form-group">
+          <label>Unit</label>
+          <input class="form-control" id="tenant-unit" placeholder="A101" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Property</label>
+        <select class="form-control" id="tenant-property"></select>
+      </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Lease Start</label>
+          <input class="form-control" type="date" id="tenant-lease-start" />
+        </div>
+        <div class="form-group">
+          <label>Lease End</label>
+          <input class="form-control" type="date" id="tenant-lease-end" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Status</label>
+        <select class="form-control" id="tenant-status">
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('tenant-modal')">Cancel</button>
+      <button class="btn btn-primary" id="save-tenant-btn">Save Tenant</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let tenants = [];
+
+async function loadTenants() {
+  const s  = document.getElementById('search-input').value;
+  const st = document.getElementById('status-filter').value;
+  tenants = await api(`/api/tenants?search=${encodeURIComponent(s)}&status=${st}`);
+  renderTable();
+}
+
+function renderTable() {
+  const tbody = document.getElementById('tenants-body');
+  if (!tenants.length) {
+    tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state"><div class="empty-icon">👥</div><h3>No tenants found</h3></div></td></tr>`;
+    return;
+  }
+  const today = new Date();
+  tbody.innerHTML = tenants.map(t => {
+    const leaseEnd  = t.lease_end ? new Date(t.lease_end) : null;
+    const expiringSoon = leaseEnd && (leaseEnd - today) < 30 * 86400000 && leaseEnd > today;
+    return `
+    <tr>
+      <td><div class="fw-600">${t.name}</div></td>
+      <td>${t.property_name || '<span class="text-muted">—</span>'}</td>
+      <td><span class="badge badge-accent">${t.unit || '—'}</span></td>
+      <td><div class="text-sm">${t.email}</div><div class="text-sm text-muted">${t.phone}</div></td>
+      <td>${fmtDate(t.lease_start)}</td>
+      <td>
+        ${fmtDate(t.lease_end)}
+        ${expiringSoon ? '<span class="badge badge-warning" style="margin-left:4px">Expiring</span>' : ''}
+      </td>
+      <td><span class="badge ${t.status === 'active' ? 'badge-success' : 'badge-muted'}">${t.status}</span></td>
+      <td>
+        <div class="flex gap-2">
+          <button class="btn btn-outline btn-sm btn-icon" title="Edit" onclick="editTenant(${t.id})">✏️</button>
+          <button class="btn btn-danger btn-sm btn-icon" title="Delete" onclick="deleteTenant(${t.id},'${t.name}')">🗑️</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+async function loadPropertyOptions(selectedId = '') {
+  const props = await api('/api/properties/list');
+  const sel = document.getElementById('tenant-property');
+  sel.innerHTML = '<option value="">— No Property —</option>' +
+    props.map(p => `<option value="${p.id}" ${p.id == selectedId ? 'selected' : ''}>${p.name}</option>`).join('');
+}
+
+function resetTenantForm() {
+  ['tenant-id','tenant-name','tenant-email','tenant-phone','tenant-unit'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('tenant-lease-start').value = '';
+  document.getElementById('tenant-lease-end').value = '';
+  document.getElementById('tenant-status').value = 'active';
+}
+
+document.getElementById('add-tenant-btn').onclick = async () => {
+  resetTenantForm();
+  document.getElementById('tenant-modal-title').textContent = 'Add Tenant';
+  await loadPropertyOptions();
+  openModal('tenant-modal');
+};
+
+function editTenant(id) {
+  const t = tenants.find(x => x.id === id); if (!t) return;
+  document.getElementById('tenant-modal-title').textContent = 'Edit Tenant';
+  document.getElementById('tenant-id').value = t.id;
+  document.getElementById('tenant-name').value = t.name;
+  document.getElementById('tenant-email').value = t.email;
+  document.getElementById('tenant-phone').value = t.phone;
+  document.getElementById('tenant-unit').value = t.unit || '';
+  document.getElementById('tenant-lease-start').value = t.lease_start || '';
+  document.getElementById('tenant-lease-end').value = t.lease_end || '';
+  document.getElementById('tenant-status').value = t.status;
+  loadPropertyOptions(t.property_id).then(() => openModal('tenant-modal'));
+}
+
+document.getElementById('save-tenant-btn').onclick = async () => {
+  const id = document.getElementById('tenant-id').value;
+  const body = {
+    name: document.getElementById('tenant-name').value.trim(),
+    email: document.getElementById('tenant-email').value.trim(),
+    phone: document.getElementById('tenant-phone').value.trim(),
+    property_id: document.getElementById('tenant-property').value || null,
+    unit: document.getElementById('tenant-unit').value.trim(),
+    lease_start: document.getElementById('tenant-lease-start').value || null,
+    lease_end: document.getElementById('tenant-lease-end').value || null,
+    status: document.getElementById('tenant-status').value,
+  };
+  if (!body.name || !body.email) { showToast('Name and email are required.', 'warning'); return; }
+  try {
+    if (id) await api(`/api/tenants/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+    else await api('/api/tenants', { method: 'POST', body: JSON.stringify(body) });
+    showToast(id ? 'Tenant updated!' : 'Tenant added!');
+    closeModal('tenant-modal'); loadTenants();
+  } catch { showToast('Failed to save tenant.', 'error'); }
+};
+
+function deleteTenant(id, name) {
+  showConfirm('Delete Tenant', `Remove "${name}" from the system?`, async () => {
+    try { await api(`/api/tenants/${id}`, { method: 'DELETE' }); showToast('Tenant removed.'); loadTenants(); }
+    catch { showToast('Failed to delete.', 'error'); }
+  });
+}
+
+let debounce;
+document.getElementById('search-input').addEventListener('input', () => { clearTimeout(debounce); debounce = setTimeout(loadTenants, 300); });
+document.getElementById('status-filter').addEventListener('change', loadTenants);
+loadTenants();
+</script>
+{% endblock %}

@@ -1,0 +1,250 @@
+{% extends "base.html" %}
+{% block title %}Properties{% endblock %}
+{% block page_title %}Properties{% endblock %}
+{% block page_subtitle %}Manage your real estate portfolio{% endblock %}
+{% set active_page = 'properties' %}
+
+{% block content %}
+<div class="filter-bar">
+  <div class="search-box">
+    <span class="search-icon">🔍</span>
+    <input type="text" id="search-input" placeholder="Search properties…" />
+  </div>
+  <select class="filter-select" id="type-filter">
+    <option value="">All Types</option>
+    <option value="residential">Residential</option>
+    <option value="commercial">Commercial</option>
+  </select>
+  <select class="filter-select" id="status-filter">
+    <option value="">All Status</option>
+    <option value="available">Available</option>
+    <option value="occupied">Occupied</option>
+  </select>
+  <button class="btn btn-primary" id="add-property-btn">＋ Add Property</button>
+</div>
+
+<div class="property-grid" id="property-grid">
+  <div style="grid-column:1/-1"><div class="spinner"></div></div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="property-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modal-title">Add Property</h3>
+      <button class="close-btn" onclick="closeModal('property-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="prop-id" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Property Name *</label>
+          <input class="form-control" id="prop-name" placeholder="e.g. Sunset Villa" />
+        </div>
+        <div class="form-group">
+          <label>City *</label>
+          <input class="form-control" id="prop-city" placeholder="e.g. Los Angeles" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Address *</label>
+        <input class="form-control" id="prop-address" placeholder="Street address" />
+      </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Type</label>
+          <select class="form-control" id="prop-type">
+            <option value="residential">Residential</option>
+            <option value="commercial">Commercial</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Status</label>
+          <select class="form-control" id="prop-status">
+            <option value="available">Available</option>
+            <option value="occupied">Occupied</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Total Units</label>
+          <input class="form-control" type="number" id="prop-total-units" value="1" min="1" />
+        </div>
+        <div class="form-group">
+          <label>Occupied Units</label>
+          <input class="form-control" type="number" id="prop-occupied-units" value="0" min="0" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Monthly Rent ($) *</label>
+        <input class="form-control" type="number" id="prop-rent" placeholder="e.g. 2500" />
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <textarea class="form-control" id="prop-desc" placeholder="Brief description…"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('property-modal')">Cancel</button>
+      <button class="btn btn-primary" id="save-property-btn">Save Property</button>
+    </div>
+  </div>
+</div>
+
+<!-- Detail Modal -->
+<div class="modal-overlay" id="detail-modal">
+  <div class="modal" style="max-width:600px">
+    <div class="modal-header">
+      <h3 id="detail-name">Property Details</h3>
+      <button class="close-btn" onclick="closeModal('detail-modal')">✕</button>
+    </div>
+    <div class="modal-body" id="detail-body"></div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('detail-modal')">Close</button>
+      <button class="btn btn-primary" id="detail-edit-btn">Edit</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const TYPE_ICON = { residential: '🏠', commercial: '🏢' };
+
+let properties = [];
+
+async function loadProperties() {
+  const search = document.getElementById('search-input').value;
+  const type   = document.getElementById('type-filter').value;
+  const status = document.getElementById('status-filter').value;
+  const params = new URLSearchParams({ search, type, status });
+  properties = await api(`/api/properties?${params}`);
+  renderGrid();
+}
+
+function renderGrid() {
+  const grid = document.getElementById('property-grid');
+  if (!properties.length) {
+    grid.innerHTML = `<div style="grid-column:1/-1" class="empty-state"><div class="empty-icon">🏘️</div><h3>No properties found</h3><p>Try adjusting your filters or add a new property.</p></div>`;
+    return;
+  }
+  grid.innerHTML = properties.map(p => {
+    const occ = p.total_units ? Math.round(p.occupied_units / p.total_units * 100) : 0;
+    return `
+    <div class="property-card" onclick="viewProperty(${p.id})">
+      <div class="property-card-image">${TYPE_ICON[p.type] || '🏢'}</div>
+      <div class="property-card-body">
+        <div class="property-card-name">${p.name}</div>
+        <div class="property-card-addr">📍 ${p.address}, ${p.city}</div>
+        <div class="property-card-stats">
+          <div class="property-card-stat"><strong>${p.total_units}</strong>Total Units</div>
+          <div class="property-card-stat"><strong>${p.occupied_units}</strong>Occupied</div>
+          <div class="property-card-stat"><strong>${occ}%</strong>Occupancy</div>
+        </div>
+        <div class="property-card-footer">
+          <span class="badge ${p.status === 'occupied' ? 'badge-success' : 'badge-warning'}">${p.status}</span>
+          <div class="flex gap-2">
+            <span class="fw-600" style="color:var(--success)">${fmtCurrency(p.rent_amount)}/mo</span>
+            <button class="btn btn-outline btn-sm btn-icon" title="Edit" onclick="event.stopPropagation();editProperty(${p.id})">✏️</button>
+            <button class="btn btn-danger btn-sm btn-icon" title="Delete" onclick="event.stopPropagation();deleteProperty(${p.id},'${p.name}')">🗑️</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function viewProperty(id) {
+  const p = await api(`/api/properties/${id}`);
+  document.getElementById('detail-name').textContent = p.name;
+  document.getElementById('detail-body').innerHTML = `
+    <div class="flex gap-3 items-center" style="margin-bottom:16px">
+      <span class="badge ${p.type === 'residential' ? 'badge-info' : 'badge-accent'}">${p.type}</span>
+      <span class="badge ${p.status === 'occupied' ? 'badge-success' : 'badge-warning'}">${p.status}</span>
+    </div>
+    <p style="margin-bottom:8px"><b>📍 Address:</b> ${p.address}, ${p.city}</p>
+    <p style="margin-bottom:8px"><b>🏠 Units:</b> ${p.occupied_units} / ${p.total_units} occupied</p>
+    <p style="margin-bottom:8px"><b>💰 Rent:</b> ${fmtCurrency(p.rent_amount)}/month</p>
+    <p style="margin-bottom:16px"><b>📝 Description:</b> ${p.description || '—'}</p>
+    <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);margin-bottom:10px">Active Tenants (${p.tenants.length})</div>
+    ${p.tenants.length ? p.tenants.map(t => `
+      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px">
+        <div class="fw-600">${t.name}</div>
+        <div class="text-sm text-muted">Unit ${t.unit} &bull; ${t.email} &bull; ${t.phone}</div>
+        <div class="text-sm text-muted">Lease: ${fmtDate(t.lease_start)} → ${fmtDate(t.lease_end)}</div>
+      </div>`).join('') : '<div class="text-muted text-sm">No active tenants</div>'}
+  `;
+  document.getElementById('detail-edit-btn').onclick = () => { closeModal('detail-modal'); editProperty(id); };
+  openModal('detail-modal');
+}
+
+function resetForm() {
+  ['prop-id','prop-name','prop-city','prop-address','prop-desc','prop-rent'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('prop-total-units').value = 1;
+  document.getElementById('prop-occupied-units').value = 0;
+  document.getElementById('prop-type').value = 'residential';
+  document.getElementById('prop-status').value = 'available';
+}
+
+function editProperty(id) {
+  const p = properties.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById('modal-title').textContent = 'Edit Property';
+  document.getElementById('prop-id').value = p.id;
+  document.getElementById('prop-name').value = p.name;
+  document.getElementById('prop-city').value = p.city;
+  document.getElementById('prop-address').value = p.address;
+  document.getElementById('prop-type').value = p.type;
+  document.getElementById('prop-status').value = p.status;
+  document.getElementById('prop-total-units').value = p.total_units;
+  document.getElementById('prop-occupied-units').value = p.occupied_units;
+  document.getElementById('prop-rent').value = p.rent_amount;
+  document.getElementById('prop-desc').value = p.description || '';
+  openModal('property-modal');
+}
+
+document.getElementById('add-property-btn').onclick = () => {
+  resetForm(); document.getElementById('modal-title').textContent = 'Add Property'; openModal('property-modal');
+};
+
+document.getElementById('save-property-btn').onclick = async () => {
+  const id = document.getElementById('prop-id').value;
+  const body = {
+    name: document.getElementById('prop-name').value.trim(),
+    city: document.getElementById('prop-city').value.trim(),
+    address: document.getElementById('prop-address').value.trim(),
+    type: document.getElementById('prop-type').value,
+    status: document.getElementById('prop-status').value,
+    total_units: +document.getElementById('prop-total-units').value,
+    occupied_units: +document.getElementById('prop-occupied-units').value,
+    rent_amount: +document.getElementById('prop-rent').value,
+    description: document.getElementById('prop-desc').value.trim(),
+  };
+  if (!body.name || !body.address || !body.rent_amount) { showToast('Please fill required fields.', 'warning'); return; }
+  try {
+    if (id) await api(`/api/properties/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+    else await api('/api/properties', { method: 'POST', body: JSON.stringify(body) });
+    showToast(id ? 'Property updated!' : 'Property added!');
+    closeModal('property-modal'); loadProperties();
+  } catch { showToast('Failed to save property.', 'error'); }
+};
+
+async function deleteProperty(id, name) {
+  showConfirm('Delete Property', `Delete "${name}" and all related data?`, async () => {
+    try {
+      await api(`/api/properties/${id}`, { method: 'DELETE' });
+      showToast('Property deleted.'); loadProperties();
+    } catch { showToast('Failed to delete.', 'error'); }
+  });
+}
+
+// Live search & filters
+let debounce;
+document.getElementById('search-input').addEventListener('input', () => { clearTimeout(debounce); debounce = setTimeout(loadProperties, 300); });
+document.getElementById('type-filter').addEventListener('change', loadProperties);
+document.getElementById('status-filter').addEventListener('change', loadProperties);
+
+loadProperties();
+</script>
+{% endblock %}
